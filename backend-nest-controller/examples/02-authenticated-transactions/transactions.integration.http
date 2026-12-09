@@ -1,0 +1,128 @@
+# Integration requests for the transactions module.
+#
+# How to use (VS Code + REST Client extension):
+#   1. Start the database and the backend (npm run db:start, npm run dev in apps/backend).
+#   2. Click "Send Request" above a request, or press Ctrl+Alt+R (Cmd+Alt+R on macOS).
+#   3. Send the requests of the "Setup" section first, top to bottom. They are named
+#      (# @name) and later requests read their responses, e.g. the login token.
+#   4. Then send the scenarios. "Create transaction - success" must be sent before the
+#      requests that use the id it returns.
+#
+# Variables:
+#   - Values at the top (@baseUrl, @entityVersion) can be edited freely.
+#   - Bump @entityVersion to create a fresh user when a previous run collides.
+#   - {{name.response.body.$.field}} reads a field from the response of the request
+#     named "name". Send that request again to refresh the value (e.g. an expired token).
+
+@baseUrl = http://localhost:4000
+@authUrl = {{baseUrl}}/auth
+@transactionsUrl = {{baseUrl}}/transactions
+
+@entityVersion = 1
+@userEmail = it.transactions.v{{entityVersion}}@poupig.com
+@userPassword = Strong@Pass123
+
+# ==================================================================
+# Setup - user and token used by the protected routes
+# ==================================================================
+
+### Setup - register the test user (a conflict on later runs is expected)
+POST {{authUrl}}/users
+Content-Type: application/json
+
+{
+  "name": "Integration User",
+  "email": "{{userEmail}}",
+  "password": "{{userPassword}}"
+}
+
+### Setup - log in
+# @name login
+POST {{authUrl}}/login
+Content-Type: application/json
+
+{
+  "email": "{{userEmail}}",
+  "password": "{{userPassword}}"
+}
+
+### Token reused by every protected request below
+@token = {{login.response.body.$.accessToken}}
+
+# ==================================================================
+# Create transaction - POST /transactions/transactions (protected)
+# ==================================================================
+
+### Create transaction - success
+# @name createTransaction
+POST {{transactionsUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "description": "Groceries v{{entityVersion}}",
+  "amount": 150.75
+}
+
+### Id of the transaction created above, reused by the requests that need one
+@transactionId = {{createTransaction.response.body.$.id}}
+
+### Create transaction - negative amount (422)
+POST {{transactionsUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "description": "Groceries",
+  "amount": -10
+}
+
+### Create transaction - without token (401)
+POST {{transactionsUrl}}/transactions
+Content-Type: application/json
+
+{
+  "description": "Groceries",
+  "amount": 150.75
+}
+
+# ==================================================================
+# Find transaction page - GET /transactions/transactions (protected)
+# ==================================================================
+
+### Find transaction page - success
+GET {{transactionsUrl}}/transactions?page=1&pageSize=10&description=Groceries
+Authorization: Bearer {{token}}
+
+### Find transaction page - without token (401)
+GET {{transactionsUrl}}/transactions?page=1&pageSize=10
+
+# ==================================================================
+# Find transaction by id - GET /transactions/transactions/:id (protected)
+# ==================================================================
+
+### Find transaction by id - success
+GET {{transactionsUrl}}/transactions/{{transactionId}}
+Authorization: Bearer {{token}}
+
+### Find transaction by id - not found (404)
+GET {{transactionsUrl}}/transactions/{{$guid}}
+Authorization: Bearer {{token}}
+
+### Find transaction by id - without token (401)
+GET {{transactionsUrl}}/transactions/{{transactionId}}
+
+# ==================================================================
+# Delete transaction - DELETE /transactions/transactions/:id (protected)
+# ==================================================================
+
+### Delete transaction - success (204)
+DELETE {{transactionsUrl}}/transactions/{{transactionId}}
+Authorization: Bearer {{token}}
+
+### Delete transaction - not found (404)
+DELETE {{transactionsUrl}}/transactions/{{$guid}}
+Authorization: Bearer {{token}}
+
+### Delete transaction - without token (401)
+DELETE {{transactionsUrl}}/transactions/{{transactionId}}
